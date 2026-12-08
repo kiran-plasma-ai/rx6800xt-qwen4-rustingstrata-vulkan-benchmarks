@@ -17,4 +17,5 @@ generated:
 - [01_hardware - GPU, driver, VRAM, power](01_hardware/reference.md)
 - [02_service - install, endpoints, flags, log format](02_service/reference.md)
 - [03_results - 2026-12-08 rates](03_results/2026-12-08-rates.md)
+- [03_results - omp vs jcode on 11 SWE-bench instances](03_results/2026-12-08-swebench-omp-vs-jcode.md)
 - [Log](log.md)

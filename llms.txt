@@ -121,6 +121,12 @@ the prompt. Field-by-field reference: [02_service/reference.md](02_service/refer
 | prefix cache hit | 88-93% of prompt tokens on agent traffic |
 | VRAM | 15.33 GiB of 15.98 GiB used |
 
+Two coding harnesses drove this server through 11 SWE-bench instances each: omp
+resolved 9, jcode 8, and they disagree once. omp is faster per cell (125 s vs
+315 s median) but bursty, keeps a 0.96 prefix-cache ratio against jcode's 0.80,
+and is GPU-idle half the time (52% vs 92% utilisation).
+[03_results/2026-12-08-swebench-omp-vs-jcode.md](03_results/2026-12-08-swebench-omp-vs-jcode.md).
+
 Prefill of the uncached remainder, not decode, dominates an agent workload's wall
 clock, because it moves ~10x more tokens per turn. The 99 -> 161 tok/s step is
 **unattributed**: build and `--mtp` changed in one restart, and no 1.7.0/MTP-0

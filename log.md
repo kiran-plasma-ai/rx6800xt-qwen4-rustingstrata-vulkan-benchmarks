@@ -21,8 +21,11 @@
   1.7.0 with `--mtp 0`, every other flag unchanged, ~30 requests, then the same
   with `--mtp 4`. It needs a service restart, so it waits for the harness matrix
   to finish.
-- Open: SWE-bench harness results (omp / jcode / kimi) will land here later as
-  `03_results/swebench-*.md`.
+- Added the harness comparison: omp vs jcode, 11 SWE-bench instances each, 22
+  graded cells (`03_results/2026-12-08-swebench-omp-vs-jcode.md`) with the
+  per-cell CSV in `03_results/data/`. The matrix was stopped early at 22 of 48
+  cells; the kimi phase never ran, and the report says so.
+- Added the llm-visuals dashboard screenshot to the README front page.
 - Open: `--kv` and `--chunk` have never been measured in isolation.
 - Open: the 1.7.0 window contains two binaries (07:41 `v1.7.0-37-g4796415`,
   08:24 onward `ba6ca30`/`v1.7.0-39-gba6ca30`); only one request predates the

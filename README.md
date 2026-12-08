@@ -22,9 +22,16 @@ flags change, and what the GPU does while it runs.
   a hand-started user unit in `ai.slice` on `0.0.0.0:8882`.
 - Agent-readable version of this README: [llms.txt](llms.txt).
 
-This repo holds the server. The coding-harness comparison that consumes it
-(SWE-bench; omp / jcode / kimi) lives in a separate local repo; its results
-will be added here later as `03_results/swebench-*.md`.
+This repo holds the server. The coding harnesses that drive it live in their own
+repository; what they did through this server on 2026-12-08 is written up below.
+
+![llm-visuals dashboard attached to the running server](03_results/rx6800xt-qwen4-rustingstrata-vulkan-benchmarks_llm-visuals.png)
+
+Live view during an agent run, from [llm-visuals](https://github.com/kiran-plasma-ai/llm-visuals)
+attached to this server: 190 tok/s decode at the moment of capture, GPU 98%,
+263 W, 74 °C, 15.3 of 16.0 GiB VRAM, and the per-request rows behind the log
+lines described below. The dashboard's context panel aggregates a longer window
+than this repo's measurements and is not the source of any table here.
 
 ## Install and run
 
@@ -79,12 +86,31 @@ same restart, and no 1.7.0-without-MTP sample exists (zero requests reached the
 journal during the MTP-0 window). Detail, the binary split inside the 1.7.0
 period, and the limits: [03_results/2026-12-08-rates.md](03_results/2026-12-08-rates.md).
 
+## Harness comparison (2026-12-08)
+
+Two coding harnesses drove this server through 11 SWE-bench instances each, both
+asked to reason, on the flags above:
+
+| metric | omp | jcode |
+|---|---|---|
+| resolved | **9 / 11** | 8 / 11 |
+| wall median | **125 s** | 315 s |
+| prompt tokens, median | 0.67M | 0.99M |
+| prefix-cache ratio | **0.96** | 0.80 |
+| GPU utilisation | 52% | **92%** |
+
+They fail the same two instances and disagree once. omp is faster per cell but
+bursty: two cells hold most of its tokens, and its cache ratio explains why a
+large token count still arrives cheap. Its cells are not GPU-bound, so faster
+decode would not shorten them. Details, per-instance table and caveats:
+[03_results/2026-12-08-swebench-omp-vs-jcode.md](03_results/2026-12-08-swebench-omp-vs-jcode.md).
+
 ## Layout
 
 ```
 01_hardware/   GPU, driver, VRAM, power sources, host snapshot
 02_service/    install, endpoints, the systemd unit, every flag, log format
-03_results/    dated measurement write-ups plus the csv rows behind them
+03_results/    dated measurement write-ups, screenshots, csv rows behind them
 _tools/        tps.py (journal lines -> per-request rates)
 index.md       bundle index
 llms.txt       install + run + numbers in one file
