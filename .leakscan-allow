@@ -1,0 +1,6 @@
+# Reviewed false positives: the service unit and its quoted copy pass docker's
+# default bridge gateway (172.17.0.1) as an allowed Host header. It is a
+# generic container-networking address, not this machine's LAN address.
+.leakscan-allow:.*
+02_service/reference\.md:.*172\.17\.0\.1
+02_service/units/rustingstrata-iq2s\.service:.*172\.17\.0\.1

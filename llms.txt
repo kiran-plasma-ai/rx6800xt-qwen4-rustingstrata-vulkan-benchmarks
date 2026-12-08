@@ -1,0 +1,134 @@
+# rx6800xt-qwen4-rustingstrata-vulkan-benchmarks
+
+> How to install and run Qwen4-35B-A3B UD-IQ2_S on rustingstrata over Vulkan on
+> an AMD RX 6800 XT (16 GB, RADV/Mesa 26.3.1, Vulkan 1.4.363), and what the
+> engine reports while it does: decode rate, prefill cost, MTP acceptance, VRAM.
+
+This file is the whole install-and-run path plus the current numbers. Deeper
+detail lives in the linked files. Measurement harnesses live in their own repo;
+their SWE-bench results will be added here later under `03_results/`.
+
+## Install
+
+```bash
+# 1. engine: our fork of RustingStrata (upstream RustingStudio/RustingStrata)
+git clone https://github.com/kiran-plasma-ai/RustingStrata $HOME/src/RustingStrata
+cd $HOME/src/RustingStrata
+cargo build --release           # -> target/release/rustingstrata
+# the measured binary was local tree ba6ca30 (git describe: v1.7.0-39-gba6ca30),
+# 14 commits ahead of the fork's main and not pushed; pin and record your own
+
+# 2. weights (two shards, ~25.5 GB) and the PLE sidecar
+#    $HOME/models/qwen4/iq2_s/UD-IQ2_S-1207/Qwen4-35B-A3B-UD-IQ2_S-00001-of-00002.gguf
+#    $HOME/models/qwen4/engram-q8/engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file
+
+# 3. the service, as a user unit that is started by hand and never boot-enabled
+mkdir -p ~/.config/systemd/user
+cp 02_service/units/rustingstrata-iq2s.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user start rustingstrata-iq2s.service
+```
+
+The unit shipped here: [02_service/units/rustingstrata-iq2s.service](02_service/units/rustingstrata-iq2s.service)
+(`Slice=ai.slice`, `Restart=on-failure`, `STRATA_MTP_ADAPT=1`,
+`STRATA_NO_UPDATE_CHECK=1`, listening on `0.0.0.0:8882`). It sets no
+`--threads`, no `--parallel` and no `--usage-log`, so the engine calibrates 4
+expert threads, serves one request at a time, and logs only through the journal.
+
+## Run without systemd
+
+Same command line, useful for a foreground run or a one-off flag change:
+
+```bash
+$HOME/src/RustingStrata/tools/logfilter-serve.sh \
+  $HOME/src/RustingStrata/target/release/rustingstrata serve \
+    --model $HOME/models/qwen4/iq2_s/UD-IQ2_S-1207/Qwen4-35B-A3B-UD-IQ2_S-00001-of-00002.gguf \
+    --gpu --backend vulkan \
+    --ctx 131072 --kv q4 --chunk 2048 --mtp 4 \
+    --reasoning-effort high --short 32 --vram-margin 512 \
+    --alias qwen4-iq2s-rs \
+    --ple $HOME/models/qwen4/engram-q8/engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file \
+    --addr 0.0.0.0:8882
+```
+
+`logfilter-serve.sh` keeps the one-line-per-request log and drops the per-chunk
+decode progress lines.
+
+## Verify it is up
+
+```bash
+curl -s 127.0.0.1:8882/props | python3 -m json.tool      # build, alias, ctx, slots
+curl -s 127.0.0.1:8882/v1/models | python3 -m json.tool   # id: qwen4-iq2s-rs
+systemctl --user status rustingstrata-iq2s.service
+```
+
+`GET /slots` is **404** (there is no slot listing; `POST /slots/{id}?action=save`
+is 501 without `--slot-save-path`), so an idle-wait loop that polls it will hang.
+Poll `/props` or the journal instead. `/props` reports `build_info:
+"rustingstrata 1.7.0"`, a version without a commit: record your checkout beside
+it. `/api/stats` and `/` also answer 200; `POST /v1/messages` is the
+Anthropic-shaped entry point.
+
+## Talk to it
+
+OpenAI-compatible, model id `qwen4-iq2s-rs` (alias) or `qwen4-35b-a3b` (docker
+and LAN clients allowed by `--allowed-hosts`). Responses carry llama.cpp-style
+`timings`.
+
+```bash
+curl -s 127.0.0.1:8882/v1/chat/completions -H 'content-type: application/json' -d '{
+  "model": "qwen4-iq2s-rs",
+  "messages": [{"role": "user", "content": "Say hi in five words."}],
+  "max_tokens": 64
+}' | python3 -m json.tool
+```
+
+Reasoning is off unless the request asks for it. A top-level `reasoning_effort`
+alone is ignored; send the template kwargs:
+
+```json
+"chat_template_kwargs": {"enable_thinking": true, "preserve_thinking": true}
+```
+
+## Turn the log into numbers
+
+```bash
+python3 _tools/tps.py --journal-unit rustingstrata-iq2s --since "-2 hours"
+journalctl --user -u rustingstrata-iq2s.service --no-pager -o short-iso | grep 'done: key='
+```
+
+One line per request:
+
+```
+[10:00:46] done: key=open model=qwen4-iq2s-rs prompt=49499 tok (49381 cached)
+  -> 152 tok in 1.05 s, decode 144.9 tok/s, prefill 92.5 tok/s,
+  expert hit rate 100.0%, MTP drafts accepted 115/156 (73.7%), finish=tool_calls
+```
+
+`in X s` is **decode time only**; `prefill` is the rate over the uncached part of
+the prompt. Field-by-field reference: [02_service/reference.md](02_service/reference.md).
+
+## Numbers as of 2026-12-08
+
+| measurement | value |
+|---|---|
+| decode, MTP 4 | 161 tok/s median (129-189 p10-p90, max 224), n=545 |
+| decode, previous build / MTP 0 | 99 tok/s median (96-101 p10-p90), n=1666 |
+| MTP draft acceptance | 76.5% median (59-95 p10-p90) |
+| decode vs prompt length | 174 tok/s <15K, 141 tok/s >64K; acceptance 85% -> 73% |
+| cold prefill | 944 tok/s median (1.7.0), 1,217 (previous build) |
+| prefill vs decode time | 0.83 h prefilling against 0.42 h decoding, 1.7.0 window |
+| prefix cache hit | 88-93% of prompt tokens on agent traffic |
+| VRAM | 15.33 GiB of 15.98 GiB used |
+
+Prefill of the uncached remainder, not decode, dominates an agent workload's wall
+clock, because it moves ~10x more tokens per turn. The 99 -> 161 tok/s step is
+**unattributed**: build and `--mtp` changed in one restart, and no 1.7.0/MTP-0
+sample exists. Full analysis: [03_results/2026-12-08-rates.md](03_results/2026-12-08-rates.md).
+
+## Rules
+
+1. One variable per change: build, `--mtp`, `--kv`, `--ctx` are separate.
+2. Never restart the service under a running benchmark.
+3. A rate measured with another client in flight is not a rate.
+4. Keep the flags with the number; that is why the unit file is in this repo.

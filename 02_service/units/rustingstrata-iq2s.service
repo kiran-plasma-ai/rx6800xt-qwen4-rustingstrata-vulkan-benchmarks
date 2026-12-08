@@ -1,0 +1,33 @@
+[Unit]
+Description=RustingStrata server (Qwen4-35B-A3B UD-IQ2_S + 1207 adaptive MTP4, Vulkan, 128K, text)
+After=network.target
+Conflicts=rustingstrata-uncensored.service llama-server-qwen4.service rustingstrata-inkling.service
+
+[Service]
+Type=simple
+Environment=STRATA_MTP_ADAPT=1
+Environment=STRATA_NO_UPDATE_CHECK=1
+# Suppress the per-chunk decode progress lines at the journal boundary;
+# the logfilter wrapper does the rest. Takes effect for new log records.
+LogFilterPatterns=~^\[[0-9:]+\] decode:
+ExecStart=%h/src/RustingStrata/tools/logfilter-serve.sh %h/src/RustingStrata/target/release/rustingstrata serve \
+    --model %h/models/qwen4/iq2_s/UD-IQ2_S-1207/Qwen4-35B-A3B-UD-IQ2_S-00001-of-00002.gguf \
+    --gpu --backend vulkan \
+    --ctx 131072 \
+    --kv q4 \
+    --chunk 2048 \
+    --mtp 4 \
+    --reasoning-effort high \
+    --ple %h/models/qwen4/engram-q8/engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file \
+    --short 32 \
+    --vram-margin 512 \
+    --alias qwen4-iq2s-rs \
+    --allowed-hosts host.docker.internal,172.17.0.1 \
+    --addr 0.0.0.0:8882
+Slice=ai.slice
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target
